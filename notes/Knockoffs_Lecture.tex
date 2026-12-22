@@ -1,0 +1,535 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+% Font: Computer Modern / Latin Modern, the same typeface as LaTeX math rendered on screen.
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs,tabularx,array}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[most]{tcolorbox}
+\usepackage[expansion=false]{microtype}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black]{hyperref}
+
+\linespread{1.08}
+\setlist{nosep,leftmargin=*}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\definecolor{simframe}{HTML}{257DE0}
+\definecolor{simback}{HTML}{F2F7FD}
+\newcounter{sim}
+\newtcolorbox{simbox}[1]{enhanced,breakable,colback=simback,colframe=simframe,boxrule=0.6pt,arc=2pt,
+  left=6pt,right=6pt,top=4pt,bottom=4pt,fonttitle=\bfseries\small,coltitle=white,
+  title={\refstepcounter{sim}Simulation \thesim: #1}}
+\newtcolorbox{wordsbox}{enhanced,breakable,colback=black!3,colframe=black!35,boxrule=0.5pt,arc=2pt,
+  left=6pt,right=6pt,top=4pt,bottom=4pt}
+
+\DeclareMathOperator{\Cov}{Cov}
+\DeclareMathOperator{\sign}{sign}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\renewcommand{\P}{\mathbb{P}}
+\newcommand{\Hn}{\mathcal{H}_0}
+\newcommand{\Xt}{\tilde X}
+\newcommand{\Zt}{\tilde Z}
+\newcommand{\Shat}{\hat S}
+\newcommand{\swap}{\mathrm{swap}}
+\newcommand{\FDP}{\mathrm{FDP}}
+\newcommand{\FDR}{\mathrm{FDR}}
+\newcommand{\mFDR}{\mathrm{mFDR}}
+\newcommand{\indep}{\perp\!\!\!\perp}
+\newcommand{\eqd}{\overset{d}{=}}
+\newcommand{\Vp}{V^{+}}
+\newcommand{\Vm}{V^{-}}
+\newcommand{\Rp}{R^{+}}
+\newcommand{\Rm}{R^{-}}
+\newcommand{\G}{\mathcal{G}}
+\newcommand{\F}{\mathcal{F}}
+\newcommand{\cH}{\mathcal{H}}
+\newcommand{\one}{\mathbf 1}
+
+\begin{document}
+\begin{center}
+{\large\textbf{Advanced Topics in Statistical Learning (52021)}}\\[4pt]
+{\LARGE\textbf{Knockoffs and Controlled Variable Selection, Part II}}\\[4pt]
+{\large Feature Statistics, Coin Flips, and the Proof of FDR Control}\\[8pt]
+Gavriel Nelson \quad$\cdot$\quad 21 December 2026
+\end{center}
+\vspace{0.2em}
+
+%====================================================================
+\section*{Lecture plan}
+%====================================================================
+\textbf{Goal.} We compute one feature statistic $W_j$ per variable, show that the signs of the null $W_j$ are fair coin flips, use the negative $W_j$ to estimate how many selections are false, and prove that the resulting threshold controls the false discovery rate at level $q$ in finite samples.
+
+\medskip
+\renewcommand{\arraystretch}{1.3}
+{\small\noindent\begin{tabularx}{\textwidth}{@{}r >{\raggedright\arraybackslash}p{3.4cm} r X@{}}
+\toprule
+\textbf{\#} & \textbf{Part} & \textbf{Min} & \textbf{Content}\\
+\midrule
+1 & Where we are & 3 & Review and introduction to the lecture.\\
+2 & Feature statistics & 8 & Definitions: scores $(Z,\Zt)$, the contrast $W_j$. Example: the lasso with $p=2$. Flip-sign property. \\
+3 & The coin-flip lemma & 7 & Statement and proof. \\
+4 & Estimating the FDP & 4 & The negatives count the false positives. \\
+5 & Thresholds and the FDR theorem & 8 & $\tau$ and $\tau_+$, worked example with $p=10$. Statement of the theorem. Why knockoffs+ uses $+1$. \\
+6 & Probability review & 6 & Information as a $\sigma$-algebra, conditional expectation, filtrations, (super)martingales, stopping times, optional stopping with proof.\\
+7 & Proof of FDR Theorem & 15 & Complete proof using supermartingale and binomial sum.\\
+8 & Sensitivity to the model for $X$ & 3 & Where the law of $X$ entered. \\
+9 & Wrap-up & 6 & Take-aways; questions.\\
+\midrule
+  & \textbf{Total} & \textbf{60} & \\
+\bottomrule
+\end{tabularx}}
+
+\medskip
+
+\paragraph{Notation.} The data matrix is $X\in\R^{n\times p}$ (rows are observations), $\Xt\in\R^{n\times p}$ the knockoffs, $[X,\Xt]\in\R^{n\times 2p}$ the two side by side, and $y\in\R^n$ the response. $\Hn\subset\{1,\dots,p\}$ is the set of nulls and $q\in(0,1)$ the target FDR level. ``The paper'' is Cand\`es, Fan, Janson and Lv (2018).
+
+\paragraph{The simulation setting.} Unless stated otherwise: $n=400$, $p=200$, rows of $X$ are $N(0,\Sigma)$ with $\Sigma_{jk}=0.5^{|j-k|}$; $y=X\beta+\varepsilon$ with $\varepsilon\sim N(0,I_n)$, and $k=30$ coefficients at fixed random positions equal $\pm A/\sqrt n$, the other $170$ zero. Knockoffs come from the Gaussian construction with the true $\Sigma$ and $s_j=2\lambda_{\min}(\Sigma)=0.667$. The statistic is the lasso coefficient difference with a fixed penalty ($\alpha=0.087$ in \texttt{scikit-learn} scaling). $q=0.1$. Averages are over $2000$ independent data sets.
+
+%====================================================================
+\section{Where we are}\label{sec:recap}
+%====================================================================
+\textbf{The problem.} We observe $n$ i.i.d.\ pairs $(X_i,Y_i)$, $X_i\in\R^p$. The law of $Y\mid X$ is arbitrary and unknown; the law of $X$ is known (``model-X''). Variable $j$ is \emph{null} if it carries no information about $Y$ once the other variables are known:
+\[
+j\in\Hn\quad\Longleftrightarrow\quad Y\indep X_j\mid X_{-j} .
+\]
+We want a selection $\Shat$ with
+\[
+\FDR=\E[\FDP]\le q,\qquad \FDP=\frac{|\Shat\cap\Hn|}{|\Shat|\vee1}=\frac{\text{nulls selected}}{\text{number selected}}\quad(0/0:=0).
+\]
+
+\textbf{Knockoffs.} $\Xt$ is a model-X knockoff of $X$ if (1) for every $S\subset\{1,\dots,p\}$, $(X,\Xt)_{\swap(S)}\eqd(X,\Xt)$, and (2) $\Xt\indep Y\mid X$ (automatic if $\Xt$ is built from $X$ and fresh noise without looking at $y$).
+
+\begin{lemma}\label{lem:swap}
+For any subset $S\subset\Hn$ of \emph{nulls},
+\[
+\big([X,\Xt]_{\swap(S)},\,y\big)\ \eqd\ \big([X,\Xt],\,y\big).
+\]
+\end{lemma}
+Even with the response in hand, nobody can tell a null from its knockoff. For a non-null this fails: $y$ depends on $X_j$ and not on $\Xt_j$, so swapping would break the link with $y$.
+
+\textbf{The pipeline for this hour.}
+\begin{center}
+\begin{tikzpicture}[>=Stealth,node distance=8mm,
+  box/.style={draw,rounded corners=2pt,inner sep=5pt,align=center,font=\small}]
+\node[box] (data) {data\\ $[X,\Xt]$, $y$};
+\node[box,right=of data] (Z) {scores\\ $(Z_j,\Zt_j)$};
+\node[box,right=of Z] (W) {contrasts\\ $W_j=f(Z_j,\Zt_j)$};
+\node[box,right=of W] (tau) {threshold\\ $\tau_+$};
+\node[box,right=of tau] (S) {selection\\ $\Shat=\{j:W_j\ge\tau_+\}$};
+\draw[->] (data)--(Z); \draw[->] (Z)--(W); \draw[->] (W)--(tau); \draw[->] (tau)--(S);
+\end{tikzpicture}
+\end{center}
+The knockoffs are \emph{negative controls}: a knockoff is known to be unimportant, so if $X_j$ does not clearly beat $\Xt_j$, we have no evidence that $X_j$ matters.
+
+%====================================================================
+\section{Feature statistics}\label{sec:stat}
+%====================================================================
+We now have real variables $[X_1,\dots,X_p]$, fakes $[\Xt_1,\dots,\Xt_p]$ and $y$. For each $j$ we want one number answering: \emph{is the real $X_j$ more important for predicting $y$ than its fake $\Xt_j$?}
+
+\subsection{Scores and contrasts}
+\begin{definition}[Importance scores]
+Fit any procedure to $y$ using all $2p$ columns and read off
+\[
+(Z,\Zt)=(Z_1,\dots,Z_p,\Zt_1,\dots,\Zt_p)=t\big([X,\Xt],y\big),
+\]
+$Z_j$ the importance of $X_j$, $\Zt_j$ that of $\Xt_j$. We require that \textbf{swapping columns swaps the scores}: for every $S$,
+\begin{equation}\label{eq:equiv}
+t\big([X,\Xt]_{\swap(S)},y\big)=(Z,\Zt)_{\swap(S)} .
+\end{equation}
+\end{definition}
+In words: the procedure treats all $2p$ columns the same way; it does not know which column is the original.
+
+\begin{definition}[Knockoff statistic]
+Let $f:\R^2\to\R$ be \emph{antisymmetric}, $f(v,u)=-f(u,v)$. Set $W_j=f(Z_j,\Zt_j)$. The usual choice is $f(u,v)=u-v$.
+\end{definition}
+\textbf{Reading $W_j$.} Sign: who won. $W_j>0$ means the original looked more important than its knockoff; large and positive suggests $X_j$ matters; negative suggests $X_j$ is probably null. Magnitude: by how much.
+
+\begin{proposition}[Flip-sign property; paper (3.4)]\label{prop:flip}
+Write $W_j=w_j([X,\Xt],y)$. For every $S\subset\{1,\dots,p\}$ (any variables, not only nulls),
+\[
+w_j\big([X,\Xt]_{\swap(S)},y\big)=\begin{cases}\phantom{-}W_j,& j\notin S\quad\text{(not swapped)},\\ -W_j,& j\in S\quad\text{(swapped)}.\end{cases}
+\]
+\end{proposition}
+\begin{proof}
+By \eqref{eq:equiv}, swapping the columns in $S$ exchanges $Z_j\leftrightarrow\Zt_j$ for $j\in S$ and changes nothing else. For $j\in S$ the new statistic is $f(\Zt_j,Z_j)=-f(Z_j,\Zt_j)=-W_j$.
+\end{proof}
+
+\begin{example}[Lasso coefficient difference (LCD); paper (3.6)--(3.7)]\label{ex:lasso}
+Solve the lasso on the augmented design,
+\[
+\hat b(\lambda)=\arg\min_{b\in\R^{2p}}\ \tfrac12\big\|y-[X,\Xt]\,b\big\|_2^2+\lambda\|b\|_1 ,
+\qquad
+W_j=|\hat b_j(\lambda)|-|\hat b_{j+p}(\lambda)| .
+\]
+\eqref{eq:equiv} holds: swapping columns $j$ and $j+p$ together with coordinates $j$ and $j+p$ of $b$ leaves $[X,\Xt]b$ and $\|b\|_1$ unchanged, so the minimizer just has those two coordinates exchanged.
+
+\emph{With numbers ($p=2$).} Suppose $\hat b=(1.5,\ 0,\ 0.2,\ 0.3)$: the first two entries are $X_1,X_2$, the last two $\Xt_1,\Xt_2$. Then
+\[
+W_1=1.5-0.2=1.3,\qquad W_2=0-0.3=-0.3 .
+\]
+$X_1$ beat its knockoff; $X_2$ lost to its knockoff. Now swap variable $1$. The fit becomes
+\[
+\hat b=(0.2,\ 0,\ 1.5,\ 0.3),\qquad W_1=-1.3\ \text{(flipped)},\qquad W_2=-0.3\ \text{(unchanged)}.
+\]
+\end{example}
+
+%====================================================================
+\section{The coin-flip lemma}\label{sec:coin}
+%====================================================================
+\textbf{The idea first.} In the $p=2$ example, imagine $X_1$ is real and $X_2$ is null. Because $X_2$ and $\Xt_2$ are interchangeable even given $y$, the data could just as well have produced the swapped version, in which $W_2=+0.3$. So $W_2$ was equally likely to be $-0.3$ or $+0.3$: its sign is a coin flip.
+
+\begin{lemma}[Coin flips; paper Lemma 3.3]\label{lem:coin}
+Conditional on $(|W_1|,\dots,|W_p|)$, the signs of the null $W_j$, $j\in\Hn$, are i.i.d.\ fair coin flips. This stays true if we also condition on the signs of the non-null $W_j$.
+\end{lemma}
+\begin{proof}
+Let $\epsilon\in\{\pm1\}^p$ be independent of the data with $\epsilon_j=\pm1$ with probability $\tfrac12$ each, independently, for $j\in\Hn$, and $\epsilon_j=+1$ for $j\notin\Hn$. It is enough to prove
+\begin{equation}\label{eq:eps}
+W\ \eqd\ \epsilon\odot W=(\epsilon_1W_1,\dots,\epsilon_pW_p)\qquad(\odot\text{ is entrywise multiplication}).
+\end{equation}
+\emph{Why that is enough.} $|\epsilon_jW_j|=|W_j|$, so multiplying by $\epsilon$ leaves the magnitudes alone and only changes signs. In $\epsilon\odot W$, a null sign is (fixed sign)$\times$(independent fair coin), which is a fair coin, independent of the magnitudes and of the non-null signs. If $W$ has the same law, its null signs are fair coins too.
+
+\emph{Proof of \eqref{eq:eps}.} Fix a value of $\epsilon$ and let $S=\{j:\epsilon_j=-1\}$. Since $\epsilon_j=+1$ off $\Hn$, $S\subset\Hn$.
+\begin{itemize}
+\item \emph{Algebra.} Let $W_{\swap(S)}=w([X,\Xt]_{\swap(S)},y)$. Swapping flips exactly the signs in $S$ (Proposition~\ref{prop:flip}), which is multiplication by $\epsilon$: $W_{\swap(S)}=\epsilon\odot W$.
+\item \emph{Probability.} $S$ contains only nulls, so Lemma~\ref{lem:swap} gives $([X,\Xt]_{\swap(S)},y)\eqd([X,\Xt],y)$. Applying the same function $w$ to both, $W_{\swap(S)}\eqd W$.
+\end{itemize}
+So $\epsilon\odot W\eqd W$ for every fixed $\epsilon$, hence for the random $\epsilon$, which is independent of the data.
+\end{proof}
+\textbf{Remarks.} (i) The proof used two things only: the flip-sign property (how we \emph{designed} $W$) and Lemma~\ref{lem:swap} (a property of knockoffs and nulls). Nothing about $Y\mid X$, about $n$ versus $p$, or about which statistic. (ii) Lemma~\ref{lem:swap} holds conditionally on $y$, so the coin-flip lemma holds conditionally on $y$ too. (iii) A null with $W_j=0$ has no sign; it is never selected and never counted, so from now on ``the nulls'' means those with $W_j\ne0$.
+
+\textbf{The picture.} Each null sits at distance $|W_j|$ from $0$ and tosses its own fair coin to decide the side. A non-null has a biased coin and, if the statistic is good, a large magnitude: far out on the positive side.
+
+\begin{simbox}{every null's sign over 2000 data sets}
+At $A=5$ there are $57{,}525$ nonzero null statistics over the $2000$ data sets; $50.3\%$ are positive and their histogram is symmetric about $0$ (Figure~\ref{fig:coin}, left). Variable by variable (right), the share of data sets with $W_j>0$ ranges from $0.43$ to $0.57$ for the $170$ nulls; $7$ of them fall outside their own $\pm2$ standard-error band, about the $8$ expected by chance. Every non-null is positive at least $95\%$ of the time.
+\end{simbox}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figs/fig_coinflips.pdf}
+\caption{Lemma~\ref{lem:coin} in simulation. Left: nonzero null statistics, pooled. Right: for each variable, the share of the data sets with $W_j\neq0$ in which $W_j>0$; the gray band is $0.5\pm2$ standard errors for a typical null.}
+\label{fig:coin}
+\end{figure}
+
+%====================================================================
+\section{Estimating the false discovery proportion}\label{sec:fdp}
+%====================================================================
+We select the variables with $W_j\ge t$ and would like to know what fraction of them is false:
+\[
+\FDP(t)=\frac{\#\{j\in\Hn:W_j\ge t\}}{\#\{j:W_j\ge t\}\vee 1}=\frac{\text{false discoveries}}{\text{all discoveries}} .
+\]
+The denominator is observed; the numerator is not, since we do not know $\Hn$. But for every $t>0$,
+\begin{equation}\label{eq:mirror}
+\underbrace{\#\{j:W_j\le-t\}}_{\text{observed}}\ \ \ge\ \ \#\{j\in\Hn:W_j\le-t\}\ \ \eqd\ \ \underbrace{\#\{j\in\Hn:W_j\ge t\}}_{\text{false positives}} .
+\end{equation}
+The inequality: all statistics $\le -t$ include at least the null ones. The equality in distribution: null signs are coin flips, so flipping all of them maps one count to the other. Real variables can have negative $W_j$, but it is unlikely. So we estimate
+\[
+\widehat{\FDP}(t)=\frac{\#\{j:W_j\le-t\}}{\#\{j:W_j\ge t\}\vee1}.
+\]
+Every quantity is now countable. The numerator overcounts on average (the non-nulls in the left tail add to it), which is the safe direction. This holds on average only: in a given data set the true FDP can be above the estimate.
+
+\begin{simbox}{one data set: estimate against truth}
+$A=5$. The lasso on $X$ alone (same penalty) selects $38$ variables, $10$ of them null: an FDP of $26\%$, with nothing in the output to warn us (over $2000$ data sets its average FDP is $0.38$). With knockoffs, $51$ statistics are nonzero: of the nulls, $7$ are positive and $16$ negative; of the non-nulls $28$ are positive, none negative and $2$ zero (Figure~\ref{fig:one}, left). Right panel: as $t$ moves, the estimate tracks the true FDP from above.
+\end{simbox}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figs/fig_one_dataset.pdf}
+\caption{One data set ($A=5$). Left: the statistics $W_j$; nulls fall on both sides of $0$, non-nulls on the positive side. Right: the knockoffs+ estimate $(1+\#\{W_j\le-t\})/\#\{W_j\ge t\}$ and the true FDP. The dotted line is $\tau_+$.}
+\label{fig:one}
+\end{figure}
+
+%====================================================================
+\section{FDR control}\label{sec:thm}
+%====================================================================
+The idea: pick the threshold as liberal as possible while keeping the estimated FDP under control.
+
+\begin{definition}[Knockoffs and knockoffs+; paper (3.10), (3.11)]\label{def:tau}
+\[
+\tau=\min\Big\{t>0:\ \frac{\#\{j:W_j\le-t\}}{\#\{j:W_j\ge t\}}\le q\Big\},
+\qquad
+\tau_+=\min\Big\{t>0:\ \frac{1+\#\{j:W_j\le-t\}}{\#\{j:W_j\ge t\}}\le q\Big\},
+\]
+with value $+\infty$ (select nothing) if no such $t$ exists. Select $\Shat=\{j:W_j\ge\tau\}$ (knockoffs) or $\Shat=\{j:W_j\ge\tau_+\}$ (knockoffs+).
+\end{definition}
+The ratios only change at the values $|W_j|$, so we only try $t\in\{|W_j|:W_j\neq0\}$, from the smallest up.
+
+\begin{example}[By hand]\label{ex:hand}
+$p=10$, $q=0.25$, $W=(8,\ -1,\ 6,\ 5,\ 2,\ -3,\ 4,\ 7,\ -0.5,\ 1.5)$.
+\begin{center}
+\begin{tabular}{@{}cccccc@{}}
+\toprule
+$t$ & $\#\{W_j\le-t\}$ & $\#\{W_j\ge t\}$ & knockoffs ratio & knockoffs+ ratio & \\
+\midrule
+$0.5$ & $3$ & $7$ & $3/7=0.43$ & $4/7=0.57$ & \\
+$1$   & $2$ & $7$ & $2/7=0.29$ & $3/7=0.43$ & \\
+$1.5$ & $1$ & $7$ & $1/7=0.14$ & $2/7=0.29$ & $\leftarrow\ \tau$\\
+$2$   & $1$ & $6$ & $1/6=0.17$ & $2/6=0.33$ & \\
+$3$   & $1$ & $5$ & $1/5=0.20$ & $2/5=0.40$ & \\
+$4$   & $0$ & $5$ & $0$        & $1/5=0.20$ & $\leftarrow\ \tau_+$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Knockoffs: $\tau=1.5$, selects $\{1,3,4,5,7,8,10\}$ ($7$ variables). Knockoffs+: $\tau_+=4$, selects $\{1,3,4,7,8\}$ ($5$ variables).
+\end{example}
+
+\begin{theorem}[FDR control of knockoffs]\label{thm:fdr}
+Let $\Xt$ be model-X knockoffs and let $W$ have the flip-sign property. Fix $q\in(0,1)$.
+\begin{enumerate}
+\item \emph{Knockoffs} control the modified FDR: $\ \mFDR=\E\Big[\dfrac{|\Shat\cap\Hn|}{|\Shat|+1/q}\Big]\le q$.
+\item \emph{Knockoffs+} control the FDR: $\ \FDR=\E\Big[\dfrac{|\Shat\cap\Hn|}{|\Shat|\vee1}\Big]\le q$.
+\end{enumerate}
+\end{theorem}
+\textbf{What it says.} If you repeat the experiment (new data, new knockoffs), each run gives a different FDP. The theorem says the \emph{average} of those FDPs is at most $q$, no matter how $Y$ depends on $X$.
+
+\textbf{Strength of the theorem.}
+\begin{itemize}
+\item \emph{Finite samples.} Any $n$ and $p$, including $p>n$; no limit $n\to\infty$.
+\item \emph{Any relationship between $Y$ and $X$}: linear, logistic, nonlinear.
+\item \emph{Conditional on $y$}, because Lemma~\ref{lem:coin} is.
+\item \emph{Uses only the coin-flip lemma}; any statistic with the flip-sign property.
+\end{itemize}
+
+\textbf{Why a proof is needed at all.} $\tau_+$ is chosen by looking at the data, lowering the threshold as long as the estimate stays at most $q$. That is a little risky: the cutoff is chosen precisely to make its own estimate look good. The proof shows that this is fine, because the negatives are an honest count \emph{even at a data-chosen threshold}.
+
+\subsection{Why the \texorpdfstring{$+1$}{+1}?}
+Suppose \emph{every} variable is null and $q=0.1$. Take $t$ equal to the largest $|W_j|$, so only that one variable is in play. It is positive with probability $\tfrac12$. Without the $+1$ the ratio is $0/1\le q$, so knockoffs select it, and it is false: $\FDP=1$. So the FDR is at least $\tfrac12$, far above $q=0.1$.
+
+With the $+1$ the ratio at that $t$ is $(1+0)/1>q$. To stop with no negatives we need $(1+0)/\#\{\text{positives}\}\le 0.1$, i.e.\ the $10$ largest $|W_j|$ all positive, which happens with probability $(\tfrac12)^{10}\approx0.001$; stopping with negatives needs even more positives ($20$ for one negative). Under the global null every selection is false, so $\FDR=\P(\Shat\neq\emptyset)$, and Theorem~\ref{thm:fdr} caps it at $q$. The $+1$ acts like one extra hidden null on the negative side, and stops the procedure from making a few lucky selections when there is no real signal. Consequence: knockoffs+ selects either nothing or at least $1/q$ variables. The mFDR has the same effect through the $1/q$ in its denominator, which is why plain knockoffs control the mFDR but not the FDR.
+
+\textbf{Choosing $q$.} Decide before looking at the data, by the cost of a false lead: smaller $q$ if each discovery triggers expensive follow-up, larger if the list only filters candidates for further study.
+
+%====================================================================
+\section{Probability review}\label{sec:prob}
+%====================================================================
+The proof needs a little martingale theory. All of it will be used on a \emph{finite} probability space, so every conditional expectation below is an average over a cell of a partition.
+
+\textbf{Information as a $\sigma$-algebra.} A $\sigma$-algebra $\F$ on $\Omega$ is a collection of subsets with $\Omega\in\F$, closed under complements and countable unions. Think of it as a list of yes/no questions whose answers we know. $\sigma(\mathcal C)$ is the smallest $\sigma$-algebra containing $\mathcal C$. If $X$ takes countably many values, the level sets $\{X=x_i\}$ partition $\Omega$ and $\sigma(X)$ consists of all unions of those sets.
+
+\textbf{Three ways to say one thing.} For a random variable $Y$ and a $\sigma$-algebra $\G$, the following mean the same: $\sigma(Y)\subset\G$; $Y$ is constant on every cell of $\G$; $Y$ carries no information beyond $\G$. In particular, if $Y=f(X_1,\dots,X_r)$ then $\sigma(Y)\subset\sigma(X_1,\dots,X_r)$: anything computed from known quantities is known.
+
+\textbf{Conditional expectation.} If $\G$ is generated by a partition $A_1,\dots,A_r$ with $\P(A_i)>0$,
+\[
+\E[X\mid\G](\omega)=\frac{\E[X\one_{A_i}]}{\P(A_i)}\qquad\text{for }\omega\in A_i ,
+\]
+the average of $X$ over the cell that $\omega$ lies in. Properties used below:
+\begin{itemize}
+\item \emph{Linearity}: $\E[aX+bY\mid\G]=a\E[X\mid\G]+b\E[Y\mid\G]$.
+\item \emph{Tower}: $\E\big[\E[X\mid\G]\big]=\E[X]$.
+\item \emph{Pull out what is known}: if $\sigma(X)\subset\G$, then $\E[XY\mid\G]=X\,\E[Y\mid\G]$.
+\end{itemize}
+
+\textbf{Filtrations and martingales.} A \emph{filtration} is an increasing sequence $\G_0\subset\G_1\subset\G_2\subset\cdots$: information grows over time. A process $(N_n)$ is \emph{adapted} if $\sigma(N_n)\subset\G_n$ for each $n$ (we know $N_n$ at time $n$). The natural filtration of $X_0,X_1,\dots$ is $\G_n=\sigma(X_0,\dots,X_n)$. An adapted process with $\E|N_n|<\infty$ is a
+\[
+\text{martingale if }\ \E[N_{n+1}\mid\G_n]=N_n,\qquad\text{supermartingale if }\ \E[N_{n+1}\mid\G_n]\le N_n .
+\]
+A supermartingale is a game that is fair or unfavorable at every step.
+
+\textbf{Stopping times.} $T:\Omega\to\{0,1,2,\dots\}\cup\{\infty\}$ is a stopping time if $\{T=n\}\in\G_n$ for every $n$: the decision to stop at time $n$ uses only what is known at time $n$, not the future.
+
+\begin{theorem}[Optional stopping, bounded case]\label{thm:ost}
+Let $(N_n)_{n=0}^m$ be a supermartingale and $T$ a stopping time with values in $\{0,1,\dots,m\}$. Then $\E[N_T]\le\E[N_0]$.
+\end{theorem}
+\begin{proof}
+Write the stopped value as a telescoping sum, $N_T=N_0+\sum_{n=1}^m(N_n-N_{n-1})\one\{T\ge n\}$. Now $\{T\ge n\}=\big(\{T=0\}\cup\dots\cup\{T=n-1\}\big)^c$ and each $\{T=i\}\in\G_i\subset\G_{n-1}$, so $\{T\ge n\}\in\G_{n-1}$. By the tower property and pulling out the known indicator,
+\[
+\E\big[(N_n-N_{n-1})\one\{T\ge n\}\big]=\E\Big[\one\{T\ge n\}\big(\E[N_n\mid\G_{n-1}]-N_{n-1}\big)\Big]\le0 .
+\]
+Summing over $n$, $\E[N_T]-\E[N_0]\le0$.
+\end{proof}
+\textbf{Why ``stopping time'' matters.} If $T$ could look into the future (stop exactly when $N$ is at its peak), $\E[N_T]$ could be much larger than $\E[N_0]$. Simulation~3 (Section~\ref{sec:proof}) shows this.
+
+%====================================================================
+\section{Proof of the FDR theorem (knockoffs+)}\label{sec:proof}
+%====================================================================
+\begin{wordsbox}
+\textbf{Roadmap.} We want $\FDR=\E[\FDP]\le q$.
+\begin{enumerate}
+\item \emph{Algebra:} $\FDP\le q\cdot\dfrac{\#\text{null positives}}{1+\#\text{null negatives}}$ at $\tau_+$. So it suffices to show this ratio has mean at most $1$.
+\item \emph{Condition} on everything except the null signs. What is left is $m$ fair coins.
+\item \emph{Martingale:} raise the threshold one null at a time. The ratio is a supermartingale and $\tau_+$ is a stopping time, so its mean at $\tau_+$ is at most its mean at the start.
+\item \emph{Binomial sum:} at the start the mean is $1-2^{-m}\le1$.
+\end{enumerate}
+\end{wordsbox}
+
+\textbf{Counts.} For $t>0$,
+\begin{align*}
+\Vp(t)&=\#\{j\in\Hn:W_j\ge t\}\ \ \text{(false positives)}, & \Vm(t)&=\#\{j\in\Hn:W_j\le-t\}\ \ \text{(their mirrors)},\\
+\Rp(t)&=\#\{j:W_j\ge t\}\ \ \text{(selected)}, & \Rm(t)&=\#\{j:W_j\le-t\}\ \ \text{(observed negatives)}.
+\end{align*}
+$\Vp,\Vm$ are unobserved; $\Rp,\Rm$ are observed. Since $\Vm$ counts only some of the negatives, $\Vm\le\Rm$. At the threshold, $\FDP=\Vp(\tau_+)/\Rp(\tau_+)$.
+
+\subsection*{Step 1: algebra}
+If $\tau_+=\infty$ nothing is selected and $\FDP=0$. Otherwise write $t=\tau_+$. By definition $(1+\Rm(t))/\Rp(t)\le q$, and in particular $\Rp(t)\ge1$. Then
+\begin{align*}
+\FDP=\frac{\Vp(t)}{\Rp(t)}
+&=\frac{\Vp(t)}{1+\Vm(t)}\cdot\frac{1+\Vm(t)}{\Rp(t)}
+&&\text{(multiply and divide by $1+\Vm$)}\\
+&\le\frac{\Vp(t)}{1+\Vm(t)}\cdot\frac{1+\Rm(t)}{\Rp(t)}
+&&\text{($\Vm\le\Rm$)}\\
+&\le q\cdot\frac{\Vp(t)}{1+\Vm(t)}
+&&\text{(definition of $\tau_+$).}
+\end{align*}
+So it is enough to prove
+\begin{equation}\label{eq:star}
+\E\bigg[\frac{\Vp(\tau_+)}{1+\Vm(\tau_+)}\bigg]\le1 .
+\end{equation}
+\emph{Plausible:} at a fixed $t$, $\Vp$ and $\Vm$ are the heads and tails of the same fair coins, so their ratio is about $1$. \emph{Not obvious:} $\tau_+$ was chosen after seeing every sign.
+
+\subsection*{Step 2: condition on everything but the null signs}
+Let $\cH=\sigma\big(|W_1|,\dots,|W_p|,\ \text{signs of the non-null }W_j\big)$. Work conditionally on $\cH$; then all magnitudes and all non-null signs are fixed numbers. Let $m$ be the number of nulls with $W_j\ne0$. By Lemma~\ref{lem:coin}, the only randomness left is their $m$ signs, i.i.d.\ fair coins:
+\[
+\Omega=\{0,1\}^m,\qquad\text{each outcome has probability }2^{-m}.
+\]
+(Assume the null magnitudes are distinct, which holds with probability one for continuous statistics.) If we prove $\E[\FDP\mid\cH]\le q$, the tower property gives $\FDR=\E\big[\E[\FDP\mid\cH]\big]\le q$.
+
+\subsection*{Step 3: a supermartingale and a stopping time}
+\textbf{The process.} Order the nulls by magnitude, $|W_{(1)}|<|W_{(2)}|<\dots<|W_{(m)}|$. As the threshold $t$ rises, nulls drop out one at a time, smallest first: the null $(n)$ is still counted while $t\le|W_{(n)}|$. Define
+\begin{align*}
+D_n&=\one\{\text{the $n$-th null to drop out is positive}\}=\one\{W_{(n)}>0\},\qquad n=1,\dots,m,\\
+P&=D_1+\dots+D_m=\text{number of positive nulls},\\
+H_n&=P-(D_1+\dots+D_n)=\text{positive nulls still in after $n$ have dropped out},\\
+V_n&=(m-n)-H_n=\text{negative nulls still in},\\
+N_n&=\frac{H_n}{1+V_n},\qquad n=0,1,\dots,m .
+\end{align*}
+\textbf{Time is the number of nulls that have dropped out.} Call the range of thresholds $|W_{(n)}|<t\le|W_{(n+1)}|$ \emph{phase $n$} (with $|W_{(0)}|=0$, $|W_{(m+1)}|=\infty$). In phase $n$ exactly the nulls $(n+1),\dots,(m)$ are still in, so for every $t$ in phase $n$
+\begin{equation}\label{eq:phase}
+\Vp(t)=H_n,\qquad \Vm(t)=V_n,\qquad\text{hence}\qquad \frac{\Vp(t)}{1+\Vm(t)}=N_n .
+\end{equation}
+The quantity in \eqref{eq:star} is $N$ evaluated in the phase where $\tau_+$ falls.
+
+\textbf{The information.} Let $\G_n=\sigma(P,D_1,\dots,D_n)$: we know \emph{how many} nulls are positive in total and the signs of those that have already dropped out, but not which of the remaining ones are positive. $\G_n\subset\G_{n+1}$ (natural filtration), and $N_n$ is a function of $P,D_1,\dots,D_n$, so $N$ is adapted.
+
+\begin{lemma}[Urn lemma]\label{lem:urn}
+$\displaystyle\P(D_{n+1}=1\mid\G_n)=\frac{H_n}{m-n}$.
+\end{lemma}
+\begin{proof}
+Given $\G_n$, there are $r=m-n$ nulls left, of which $h=H_n$ are positive. Every arrangement of the $h$ positives among the $r$ slots is equally likely (each full sign pattern has probability $2^{-m}$). There are $\binom rh$ arrangements, and $\binom{r-1}{h-1}$ of them put a positive in the next slot. So the probability is $\binom{r-1}{h-1}\big/\binom rh=h/r$.
+\end{proof}
+It is an urn with $h$ red balls among $r$: the chance that the next ball drawn is red is $h/r$.
+
+\begin{lemma}[$N$ is a supermartingale]\label{lem:super}
+For $n=0,\dots,m-1$, $\ \E[N_{n+1}\mid\G_n]=N_n-\one\{V_n=0\}\le N_n$.
+\end{lemma}
+\begin{proof}
+$|N_n|\le m$, so $N$ is integrable, and it is adapted. Write $H=H_n$, $V=V_n$, $r=H+V=m-n\ge1$.
+
+\emph{Case $V\ge1$.} If the next null to drop out is positive, $H$ goes down by one: $N_{n+1}=a:=\dfrac{H-1}{1+V}$. If negative, $V$ goes down by one: $N_{n+1}=b:=\dfrac{H}{1+(V-1)}=\dfrac HV$. So $N_{n+1}=aD_{n+1}+b(1-D_{n+1})$ with $a,b$ known at time $n$, and by Lemma~\ref{lem:urn}
+\[
+\E[N_{n+1}\mid\G_n]=a\cdot\frac Hr+b\cdot\frac Vr=\frac Hr\Big(\frac{H-1}{1+V}+1\Big)=\frac Hr\cdot\frac{H+V}{1+V}=\frac{H}{1+V}=N_n .
+\]
+\emph{Case $V=0$.} All $r$ remaining nulls are positive, so the next one is positive for sure: $N_{n+1}=r-1=N_n-1$.
+\end{proof}
+
+\textbf{$\tau_+$ is a stopping time.} Let $c^+(t)$ and $c^-(t)$ be the numbers of non-nulls with $W_j\ge t$ and $W_j\le -t$; given $\cH$ these are fixed functions of $t$. In phase $n$,
+\[
+\Rp(t)=H_n+c^+(t),\qquad \Rm(t)=V_n+c^-(t).
+\]
+The candidate thresholds in phase $n$ are also fixed by $\cH$. So whether the knockoffs+ inequality holds at some candidate $t$ in phase $n$ depends only on $(H_n,V_n)$; call this event $S_n$. Then $S_n\in\G_n$. The scan visits phases $0,1,2,\dots$ in order and stops the first time the inequality holds. Let $T$ be the phase where it stops (and $T=m$ if it never stops; then nothing is selected). Then
+\[
+\{T=n\}=S_0^c\cap\dots\cap S_{n-1}^c\cap S_n\in\G_n,
+\]
+since each $S_i\in\G_i\subset\G_n$. So $T$ is a stopping time with values in $\{0,\dots,m\}$, and by \eqref{eq:phase}, $\Vp(\tau_+)/(1+\Vm(\tau_+))=N_T$. (If nothing is selected, $\FDP=0\le qN_T$ trivially.)
+
+\textbf{Optional stopping.} By Lemma~\ref{lem:super} and Theorem~\ref{thm:ost},
+\[
+\E\bigg[\frac{\Vp(\tau_+)}{1+\Vm(\tau_+)}\ \bigg|\ \cH\bigg]=\E[N_T\mid\cH]\le\E[N_0\mid\cH]=\E\bigg[\frac{P}{1+m-P}\ \bigg|\ \cH\bigg].
+\]
+The right side has no data-dependent threshold left in it: all $m$ nulls are counted.
+
+\subsection*{Step 4: a binomial sum}
+Given $\cH$, $P\sim\mathrm{Bin}(m,\tfrac12)$. The identity $\binom my\dfrac{y}{m-y+1}=\dfrac{m!}{(y-1)!\,(m-y+1)!}=\binom m{y-1}$ gives
+\[
+\E\bigg[\frac{P}{1+m-P}\bigg]=2^{-m}\sum_{y=1}^m\binom my\frac{y}{m-y+1}=2^{-m}\sum_{y=1}^m\binom m{y-1}=2^{-m}(2^m-1)=1-2^{-m}\le1 .
+\]
+\textbf{Conclusion.} For every value of the frozen quantities in $\cH$, $\E[\FDP\mid\cH]\le q\,\E[N_T\mid\cH]\le q$. So $\FDR=\E\big[\E[\FDP\mid\cH]\big]\le q$. \hfill$\qed$
+
+\subsection*{The proof traced on the example}
+Take $W$ from Example~\ref{ex:hand} ($q=0.25$) and \emph{pretend we know the truth}: variables $2,5,6,7,9,10$ are null, with $W=-1,\,2,\,-3,\,4,\,-0.5,\,1.5$; variables $1,3,4,8$ are non-null, all positive with magnitudes $5$ to $8$. So $m=6$ and $P=3$. Ordered by magnitude, the null signs are $-,-,+,+,-,+$ at $0.5,1,1.5,2,3,4$, and $c^+(t)=4$, $c^-(t)=0$ for $t\le5$.
+\begin{center}\small
+\begin{tabular}{@{}cccccccc@{}}
+\toprule
+phase $n$ & thresholds & dropped out & $H_n$ & $V_n$ & $N_n=\frac{H_n}{1+V_n}$ & knockoffs+ ratio $\frac{1+V_n}{H_n+4}$ & stop?\\
+\midrule
+$0$ & $(0,0.5]$ & -- & $3$ & $3$ & $3/4$ & $4/7$ & \\
+$1$ & $(0.5,1]$ & $-0.5$ & $3$ & $2$ & $1$ & $3/7$ & \\
+$2$ & $(1,1.5]$ & $-1$ & $3$ & $1$ & $3/2$ & $2/7$ & \\
+$3$ & $(1.5,2]$ & $+1.5$ & $2$ & $1$ & $1$ & $2/6$ & \\
+$4$ & $(2,3]$ & $+2$ & $1$ & $1$ & $1/2$ & $2/5$ & \\
+$5$ & $(3,4]$ & $-3$ & $1$ & $0$ & $1$ & $1/5\le q$ & $T=5$\\
+$6$ & $(4,\infty)$ & $+4$ & $0$ & $0$ & $0$ & & \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item The knockoffs+ ratio column is exactly the last column of the table in Example~\ref{ex:hand}: the scan in phases is the same scan.
+\item \emph{Stop:} $T=5$, i.e.\ $\tau_+=4$. Selected: $\{1,3,4,7,8\}$, one null (variable $7$). $\FDP=1/5=0.2\le q\,N_T=0.25\cdot1=0.25$, as Step 1 promises.
+\item \emph{Urn lemma at $n=2$:} $\G_2$ knows $P=3$ and that the first two drop-outs were negative, so $3$ of the remaining $4$ are positive: $\P(D_3=1\mid\G_2)=3/4$. Then $\E[N_3\mid\G_2]=\tfrac34\cdot\tfrac{2}{2}+\tfrac14\cdot\tfrac{3}{1}=\tfrac32=N_2$: fair.
+\item \emph{Case $V=0$ at $n=5$:} only the null at $4$ is left and it must be positive, so $N_6=0=N_5-1$: strictly unfavorable.
+\item $N_n$ goes up and down along the path ($\tfrac34,1,\tfrac32,1,\tfrac12,1,0$); being a supermartingale is a statement about averages, not paths.
+\end{itemize}
+
+\begin{simbox}{what goes wrong if the rule peeks ahead}
+Pure coin flips: $m=16$ nulls and $6$ non-nulls that stay positive above every null, $q=0.2$. Averages are exact, over all $2^{16}=65{,}536$ sign patterns (Figure~\ref{fig:mart}).
+\begin{center}\small
+\begin{tabular}{@{}lc@{}}
+\toprule
+$\E[N_0]=1-2^{-16}$ & $0.99998$\\
+$\E[N_T]$, $T$ = knockoffs+ stopping time & $0.99998$\\
+$\E[\max_n N_n]$, ``stop at the peak'' (not a stopping time) & $1.739$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The real rule never beats the starting value; the rule that sees the future gets $74\%$ more. This is why Step 3 had to check that $\{T=n\}\in\G_n$. (FDR of knockoffs+ here: $0.156\le0.2$.)
+\end{simbox}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figs/fig_martingale.pdf}
+\caption{The process $N_n$ of Step 3. Left: $30$ sign patterns (gray), where knockoffs+ stops (dots), and the exact mean path; the mean is flat while $V_n\ge1$ is almost certain and falls at the end, where $V_n=0$ becomes likely. Right: exact averages over all patterns.}
+\label{fig:mart}
+\end{figure}
+
+\begin{remark}[Where the $+1$ comes from]
+The martingale argument bounds $\E[\Vp/(1+\Vm)]$; it cannot bound $\E[\Vp/\Vm]$ because $\Vm$ can be $0$. So a $1$ must be paid somewhere: in the threshold (knockoffs+, FDR) or in the error measure (knockoffs, mFDR).
+\end{remark}
+
+%====================================================================
+\section{Sensitivity to the model for \texorpdfstring{$X$}{X}}\label{sec:sens}
+%====================================================================
+The law of $X$ entered in exactly one place: Lemma~\ref{lem:swap}, through it the coin flips, and through them everything else. If the knockoffs are built from a wrong distribution, a null and its knockoff are no longer exchangeable, the null signs become \emph{biased} coins, the negatives undercount the false positives, and the FDR can exceed $q$. This is the trade: classical regression inference assumes a model for $Y\mid X$ and nothing about $X$; model-X knockoffs assume nothing about $Y\mid X$ and everything about $X$.
+
+%====================================================================
+\section{Wrap-up}\label{sec:wrap}
+%====================================================================
+\begin{enumerate}
+\item $W_j$ is an antisymmetric contrast between the importance of $X_j$ and of its knockoff, computed by a procedure that treats all $2p$ columns alike. Swapping $X_j$ with $\Xt_j$ flips the sign of $W_j$.
+\item Flip-sign plus exchangeability of nulls makes the null signs i.i.d.\ fair coins given the magnitudes, so the negative $W_j$ estimate the number of false positives.
+\item Knockoffs+ controls the FDR at level $q$ in finite samples, for any dependence of $Y$ on $X$: algebra, a supermartingale stopped at $\tau_+$, and a binomial sum. The price is that the law of $X$ must be known.
+\end{enumerate}
+
+
+%====================================================================
+\section*{Sources and notes}
+%====================================================================
+\begin{itemize}
+\item E.\ Cand\`es, Y.\ Fan, L.\ Janson and J.\ Lv, Panning for gold: `model-X' knockoffs for high dimensional controlled variable selection, \emph{J.\ R.\ Stat.\ Soc.\ B} 80 (2018) 551--577, arXiv:1610.02351. \S2, \S3.1 (recap); \S3.2 (feature statistics, Lemma 3.3); \S3.3 (thresholds, Theorem 3.4).
+\item R.\ F.\ Barber and E.\ Cand\`es, Controlling the false discovery rate via knockoffs, \emph{Ann.\ Statist.} 43 (2015) 2055--2085. The supermartingale proof of Section~\ref{sec:proof} follows their Theorems 1 and 2.
+\item R.\ F.\ Barber, E.\ Cand\`es and R.\ Samworth, Robust inference with knockoffs, \emph{Ann.\ Statist.} 48 (2020) 1409--1431.
+\item These notes were drafted with LLM assistance (Claude).
+\end{itemize}
+
+\end{document}
